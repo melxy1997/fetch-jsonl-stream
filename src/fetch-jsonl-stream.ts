@@ -7,7 +7,114 @@ import type {
 } from './types.js';
 import { LineBreakTransformer } from './line-break-transformer.js';
 
-export interface JsonlStreamOptions<T = unknown> {
+// ============ Lite Mode Options & Implementation ============
+
+export interface JsonlStreamLiteOptions<T = unknown> {
+  url: string;
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: unknown;
+
+  /** 请求超时(ms)，默认 60000 */
+  requestTimeout?: number;
+
+  /** 外部取消控制 */
+  signal?: AbortSignal;
+
+  /**
+   * 开启极简模式：每行 JSON 直接就是 payload，无 id/type 包装。
+   * 禁用断线重连、心跳检测、session 等特性。
+   * 适用于 LLM 流式输出等场景。
+   */
+  lite: true;
+}
+
+/**
+ * 极简模式：每行 JSON 直接作为 payload yield，无任何协议开销。
+ */
+async function* fetchJsonlStreamLite<T = unknown>(
+  options: JsonlStreamLiteOptions<T>
+): AsyncGenerator<T, void, undefined> {
+  const {
+    url,
+    method = 'POST',
+    headers = {},
+    body,
+    requestTimeout = 60000,
+    signal: externalSignal,
+  } = options;
+
+  const abortController = new AbortController();
+  combineSignals(abortController, externalSignal);
+  const combinedSignal = abortController.signal;
+
+  const requestTimer = setTimeout(() => {
+    abortController.abort(new Error('Request timeout'));
+  }, requestTimeout);
+
+  try {
+    const requestHeaders: Record<string, string> = {
+      Accept: 'application/x-ndjson',
+      ...headers,
+    };
+    if (body != null) requestHeaders['Content-Type'] = 'application/json';
+
+    const response = await fetch(url, {
+      method,
+      headers: requestHeaders,
+      body: body != null ? JSON.stringify(body) : undefined,
+      signal: combinedSignal,
+    });
+
+    clearTimeout(requestTimer);
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => 'Unknown error');
+      throw new JsonlStreamError(
+        `HTTP ${response.status}: ${errorText}`,
+        response.status,
+        false
+      );
+    }
+
+    if (!response.body) {
+      throw new JsonlStreamError('Response has no body', 0, false);
+    }
+
+    const lineStream = response.body
+      .pipeThrough(new TextDecoderStream())
+      .pipeThrough(new TransformStream(new LineBreakTransformer()));
+    const reader = lineStream.getReader();
+
+    try {
+      while (true) {
+        const { value: line, done } = await reader.read();
+        if (done) break;
+
+        let parsed: T;
+        try {
+          parsed = JSON.parse(line) as T;
+        } catch {
+          continue; // skip malformed lines
+        }
+        yield parsed;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  } catch (error) {
+    clearTimeout(requestTimer);
+    if (externalSignal?.aborted) {
+      throw new JsonlStreamError('Stream cancelled by user', 0, false);
+    }
+    throw error;
+  }
+}
+
+// Re-export lite function for direct use with clean T typing
+export { fetchJsonlStreamLite };
+
+export interface JsonlStreamFullOptions<T = unknown> {
   url: string;
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
@@ -32,7 +139,15 @@ export interface JsonlStreamOptions<T = unknown> {
 
   /** 外部取消控制 */
   signal?: AbortSignal;
+
+  /** 设为 false 或不设则使用完整协议模式 */
+  lite?: false;
 }
+
+/** 联合选项类型：通过 lite 字段区分两种模式 */
+export type JsonlStreamOptions<T = unknown> =
+  | JsonlStreamFullOptions<T>
+  | JsonlStreamLiteOptions<T>;
 
 /** 组合多个 AbortSignal：任一 abort 则传入的 controller 被 abort（兼容无 AbortSignal.any 的环境） */
 function combineSignals(
@@ -83,7 +198,12 @@ export class JsonlStreamError extends Error {
 
 export async function* fetchJsonlStream<T = unknown>(
   options: JsonlStreamOptions<T>
-): AsyncGenerator<DataFrame<T>, void, undefined> {
+): AsyncGenerator<DataFrame<T> | T, void, undefined> {
+  if (options.lite) {
+    yield* fetchJsonlStreamLite<T>(options);
+    return;
+  }
+  const fullOptions = options as JsonlStreamFullOptions<T>;
   const {
     url,
     method = 'POST',
@@ -98,7 +218,7 @@ export async function* fetchJsonlStream<T = unknown>(
     onRetry,
     onHeartbeat,
     signal: externalSignal,
-  } = options;
+  } = fullOptions;
 
   let lastId: string | null = null;
   let sessionId: string | null = null;

@@ -11,13 +11,17 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
     "demo:server": "tsx examples/server.ts",
-    "demo:client": "tsx examples/client.ts"
+    "demo:client": "tsx examples/client.ts",
+    "demo:server:lite": "tsx examples/server-lite.ts",
+    "demo:client:lite": "tsx examples/client-lite.ts"
   },
   "devDependencies": {
     "tsx": "^4.7.0",

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   fetchJsonlStream,
+  fetchJsonlStreamLite,
   JsonlStreamError,
 } from '../src/fetch-jsonl-stream.js';
 
@@ -122,3 +123,140 @@ describe('fetchJsonlStream', () => {
     expect(frames[0]).toMatchObject({ id: 2, type: 'data' });
   });
 });
+
+// ============ Lite Mode Tests ============
+
+describe('fetchJsonlStream (lite mode)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('yields raw JSON payloads directly without id/type envelope', async () => {
+    const lines = [
+      '{"content":"Hello"}\n',
+      '{"content":" world"}\n',
+      '{"content":"!"}\n',
+    ];
+    const body = new ReadableStream({
+      start(controller) {
+        for (const line of lines)
+          controller.enqueue(new TextEncoder().encode(line));
+        controller.close();
+      },
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      body,
+    });
+
+    const payloads: unknown[] = [];
+    for await (const p of fetchJsonlStream<{ content: string }>({
+      url: 'http://localhost/test',
+      lite: true,
+    })) {
+      payloads.push(p);
+    }
+    expect(payloads).toEqual([
+      { content: 'Hello' },
+      { content: ' world' },
+      { content: '!' },
+    ]);
+  });
+
+  it('skips malformed JSON lines in lite mode', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"ok":1}\n'));
+        controller.enqueue(new TextEncoder().encode('NOT JSON\n'));
+        controller.enqueue(new TextEncoder().encode('{"ok":2}\n'));
+        controller.close();
+      },
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      body,
+    });
+
+    const payloads: unknown[] = [];
+    for await (const p of fetchJsonlStream({
+      url: 'http://localhost/test',
+      lite: true,
+    })) {
+      payloads.push(p);
+    }
+    expect(payloads).toEqual([{ ok: 1 }, { ok: 2 }]);
+  });
+
+  it('throws on HTTP error in lite mode (no retry)', async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: () => Promise.resolve('Internal Server Error'),
+      headers: new Headers(),
+    });
+
+    await expect(
+      (async () => {
+        for await (const _ of fetchJsonlStream({
+          url: 'http://localhost/test',
+          lite: true,
+        })) {
+          // consume
+        }
+      })()
+    ).rejects.toThrow(JsonlStreamError);
+  });
+
+  it('respects abort signal in lite mode', async () => {
+    const ac = new AbortController();
+    ac.abort(); // pre-abort
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new DOMException('The operation was aborted.', 'AbortError')
+    );
+
+    await expect(
+      (async () => {
+        for await (const _ of fetchJsonlStream({
+          url: 'http://localhost/test',
+          lite: true,
+          signal: ac.signal,
+        })) {
+          // should not reach
+        }
+      })()
+    ).rejects.toThrow(JsonlStreamError);
+  });
+
+  it('fetchJsonlStreamLite works as a standalone function', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode('{"delta":"Hi"}\n{"delta":"!"}\n')
+        );
+        controller.close();
+      },
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      body,
+    });
+
+    const payloads: unknown[] = [];
+    for await (const p of fetchJsonlStreamLite<{ delta: string }>({
+      url: 'http://localhost/test',
+      lite: true,
+    })) {
+      payloads.push(p);
+    }
+    expect(payloads).toEqual([{ delta: 'Hi' }, { delta: '!' }]);
+  });
+});
+

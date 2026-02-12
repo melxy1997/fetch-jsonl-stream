@@ -54,3 +54,14 @@ export type JsonlFrame<T = unknown> =
   | ErrorFrame
   | ControlFrame
   | DoneFrame;
+
+/**
+ * 极简模式（Lite Mode）：每行 JSON 直接就是 payload，无需 id/type 包装。
+ * 适用于 LLM 流式输出等无需断点续传的场景。
+ *
+ * 例如服务端直接输出：
+ *   {"content": "Hello"}
+ *   {"content": " world"}
+ *   {"content": "!"}
+ */
+export type LiteFrame<T = unknown> = T;

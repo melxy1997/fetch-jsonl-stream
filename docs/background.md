@@ -128,24 +128,28 @@ NDJSON 解决了"数据格式"层面的流式化问题，但如果你要做的�
 - **浏览器能否原生支持，而不需要手写 ReadableStream 处理逻辑？**
 这些问题催生了 **Server-Sent Events (SSE)** 规范，其传输格式对应的 Content-Type 就是 `text/event-stream`。
 ### 3.2 前世：从 Comet 到 SSE
-```
-时间线：Web 实时通信的演进
-─────────────────────────────────────────────────────────────────
-1990s-2000s   Long Polling / Comet
-              ├── 浏览器发请求，服务器"挂起"不立即响应
-              ├── 有数据时才返回，客户端立即再发请求
-              └── Hack 式方案，资源浪费严重
-2004          "Server-Sent DOM Events" 概念
-              └── Opera 浏览器的 Ian Hickson 提出原型
-2006          Opera 9 实现第一版 Server-Sent Events
-              └── 基于 `text/event-stream` 格式
-2009          HTML5 规范正式纳入 EventSource API
-              └── WHATWG HTML Living Standard
-2012          SSE 进入 W3C Candidate Recommendation
-2015          所有主流浏览器支持（IE 除外）
-2023-2024     SSE 因 AI/LLM 流式输出而"复兴"
-              └── ChatGPT、Claude 等都使用 SSE
-```
+> 时间线：Web 实时通信的演进
+
+*   **1990s-2000s：Long Polling / Comet**
+    *   浏览器发请求，服务器“挂起”不立即响应
+    *   有数据时才返回，客户端立即再发请求
+    *   Hack 式方案，资源浪费严重
+
+*   **2004："Server-Sent DOM Events" 概念**
+    *   Opera 浏览器的 Ian Hickson 提出原型
+
+*   **2006：Opera 9 实现第一版 Server-Sent Events**
+    *   基于 `text/event-stream` 格式
+
+*   **2009：HTML5 规范正式纳入 EventSource API**
+    *   WHATWG HTML Living Standard
+
+*   **2012：SSE 进入 W3C Candidate Recommendation**
+
+*   **2015：所有主流浏览器支持（IE 除外）**
+
+*   **2023-2024：SSE 因 AI/LLM 流式输出而“复兴”**
+    *   ChatGPT、Claude 等都使用 SSE
 **关键历史洞察**：SSE 的设计者是 **Ian Hickson**（也是 HTML5 规范的主要编辑）。他的设计哲学是：
 > 为 **90% 的实时通信场景**（服务器→客户端的单向推送）提供一个极其简单、基于 HTTP 的原生方案，而不是去发明一个全新的协议（那是 WebSocket 要做的事）。
 ### 3.3 text/event-stream 的格式规范
@@ -168,10 +172,7 @@ data: line two\n
 ```
 **字段详解：**
 | 字段 | 作用 | 设计意图 |
-|---
-|---
-|---
-----|
+| :--- | :--- | :--- |
 | `data:` | 事件数据（可多行） | 核心载荷 |
 | `event:` | 事件类型名称 | 允许客户端按类型监听，默认为 `message` |
 | `id:` | 事件 ID | **断线重连的关键**：浏览器会在重连时发送 `Last-Event-ID` 头 |
@@ -301,20 +302,16 @@ data: [DONE]
 3. **简单可靠**：服务端只需要不断 `write()` + `flush()`
 ## 四、深度对比
 ### 4.1 本质差异
-```
-                 application/x-ndjson          text/event-stream
-─────────────────────────────────────────────────────────────────
-本质             数据序列化格式                  应用层协议/格式
-                 (how to encode data)           (how to push events)
-类比             CSV 的 JSON 版本               一个轻量级的消息协议
-自描述能力       无（只有数据）                  有（event/id/retry/comment）
-重连恢复         无内置机制                      内置 id + Last-Event-ID
-浏览器原生API    无（需手动 fetch+stream）       EventSource（但有限制）
-数据格式         每行必须是合法 JSON             data 字段内容任意（通常是JSON）
-使用方向         双向皆可（请求体/响应体）       主要用于服务器→客户端
-典型场景         批量数据传输、日志流             实时事件推送、LLM流式输出
-                 Elasticsearch bulk API         股票行情、通知系统
-```
+| 特性 | application/x-ndjson | text/event-stream |
+| :--- | :--- | :--- |
+| **本质** | 数据序列化格式 (how to encode data) | 应用层协议/格式 (how to push events) |
+| **类比** | CSV 的 JSON 版本 | 一个轻量级的消息协议 |
+| **自描述能力** | 无（只有数据） | 有（event/id/retry/comment） |
+| **重连恢复** | 无内置机制 | 内置 id + Last-Event-ID |
+| **浏览器原生API** | 无（需手动 fetch + stream） | EventSource（但有限制） |
+| **数据格式** | 每行必须是合法 JSON | data 字段内容任意（通常是 JSON） |
+| **使用方向** | 双向皆可（请求体/响应体） | 主要用于服务器 → 客户端 |
+| **典型场景** | 批量数据传输、日志流、Elasticsearch bulk API | 实时事件推送、LLM 流式输出、股票行情、通知系统 |
 ### 4.2 HTTP 传输层面的关系
 两者都依赖同一个底层机制：
 ```
@@ -326,23 +323,23 @@ HTTP/3:   QUIC streams
 - NDJSON 说："我给你一串 JSON 对象，你按行切就好"
 - SSE 说："我给你一串事件，每个事件有类型、ID、数据，我们之间还有重连契约"
 ## 五、更广的视角：Web 流式通信技术谱系
-```
-单向（Server → Client）
-├── Short Polling          最原始，定时请求
-├── Long Polling           Comet 时代的 hack
-├── Server-Sent Events     text/event-stream ← 本文主角
-│   └── 基于 HTTP，自动重连，原生 API
-└── Streaming Response     application/x-ndjson 或任意流 ← 本文主角
-    └── fetch + ReadableStream
-双向
-├── WebSocket              ws:// 协议，全双工
-├── WebTransport           基于 HTTP/3/QUIC，支持不可靠传输
-└── gRPC-Web (streaming)   基于 HTTP/2，Protocol Buffers
-相关底层 API
-├── ReadableStream / WritableStream / TransformStream  (Streams API)
-├── TextDecoderStream / TextEncoderStream
-└── fetch() response.body  (返回 ReadableStream)
-```
+### 单向（Server → Client）
+*   **Short Polling**：最原始，定时请求
+*   **Long Polling**：Comet 时代的 hack
+*   **Server-Sent Events**：`text/event-stream` ← 本文主角
+    *   基于 HTTP，自动重连，原生 API
+*   **Streaming Response**：`application/x-ndjson` 或任意流 ← 本文主角
+    *   基于 `fetch` + `ReadableStream`
+
+### 双向
+*   **WebSocket**：`ws://` 协议，全双工
+*   **WebTransport**：基于 HTTP/3/QUIC，支持不可靠传输
+*   **gRPC-Web (streaming)**：基于 HTTP/2，Protocol Buffers
+
+### 相关底层 API
+*   **ReadableStream / WritableStream / TransformStream** (Streams API)
+*   **TextDecoderStream / TextEncoderStream**
+*   **fetch() response.body** (返回 `ReadableStream`)
 ### 5.1 选型决策树
 ```
 需要实时通信？
@@ -397,35 +394,33 @@ Web 平台正在系统性地增强流式处理能力。
 ## 一、需要想清楚 SSE 存在的价值
 让我们从第一性原理来拆解。
 ## 二、LLM 流式传输的本质需求是什么？
-```
-LLM 流式响应的核心需求矩阵：
-                              重要性
-                     高 ◄─────────────► 低
-─────────────────────────────────────────────
-1. 逐 token 增量推送          ████████████  必须
-2. 数据格式可解析              ████████████  必须  
-3. 连接异常检测                ██████████    很重要
-4. 断线重连 + 续传             ██████        场景依赖
-5. 事件类型区分                ██████        场景依赖
-6. 自定义请求头(Auth)          ████████████  几乎必须
-7. POST 请求体                 ████████████  必须(发prompt)
-8. 传输结束信号                ████████████  必须
-```
+
+LLM 流式响应的核心需求矩阵:
+
+| 需求 | 重要性权重 | 级别 |
+| :--- | :--- | :--- |
+| 1. 逐 token 增量推送 | ████████████ | **必须** |
+| 2. 数据格式可解析 | ████████████ | **必须** |
+| 3. 连接异常检测 | ██████████ | 很重要 |
+| 4. 断线重连 + 续传 | ██████ | 场景依赖 |
+| 5. 事件类型区分 | ██████ | 场景依赖 |
+| 6. 自定义请求头(Auth) | ████████████ | **几乎必须** |
+| 7. POST 请求体 | ████████████ | **必须(发prompt)** |
+| 8. 传输结束信号 | ████████████ | **必须** |
+
 现在我们对照两种方案：
-```
-需求                    SSE              NDJSON Streaming
-───────────────────────────────────────────────────────────
-逐 token 增量推送       ✅ data: 字段     ✅ 每行一个 JSON
-数据格式可解析          ✅               ✅
-连接异常检测            ✅ 内置 onerror   ⚠️ 需手动检测
-断线重连               ✅ 内置自动重连    ❌ 需完全自行实现
-事件类型区分            ✅ event: 字段    ⚠️ 需放进 JSON 字段
-自定义请求头            ❌ EventSource    ✅ fetch 原生支持
-                       ✅ fetch 手动解析  
-POST 请求体            ❌ EventSource    ✅ fetch 原生支持
-                       ✅ fetch 手动解析
-传输结束信号            ⚠️ 约定 data:[DONE] ⚠️ 约定 {"done":true}
-```
+
+| 需求 | SSE | NDJSON Streaming |
+| :--- | :--- | :--- |
+| **逐 token 增量推送** | ✅ `data:` 字段 | ✅ 每行一个 JSON |
+| **数据格式可解析** | ✅ | ✅ |
+| **连接异常检测** | ✅ 内置 `onerror` | ⚠️ 需手动检测 |
+| **断线重连** | ✅ 内置自动重连 | ❌ 需完全自行实现 |
+| **事件类型区分** | ✅ `event:` 字段 | ⚠️ 需放进 JSON 字段 |
+| **自定义请求头** | ❌ `EventSource`<br>✅ `fetch` 手动解析 | ✅ `fetch` 原生支持 |
+| **POST 请求体** | ❌ `EventSource`<br>✅ `fetch` 手动解析 | ✅ `
+| 传输结束信号 |⚠️ 约定 data:[DONE] |⚠️ 约定 `{"done":true}` |
+
 **关键发现**：在 LLM 场景中，由于必须支持 POST + 自定义 Auth 头，`EventSource` API 根本不能用。大家实际上都是用 **`fetch` + 手动解析 SSE 格式**。
 ⚠️ 这就引出了一个尴尬的事实：
 > **当你已经放弃了 `EventSource` API 而用 `fetch` 手动解析时，SSE 的大部分内置优势（自动重连、状态管理）你已经拿不到了。你手动解析 SSE 格式和手动解析 NDJSON 格式的工作量几乎一样！**
@@ -507,7 +502,7 @@ data: [DONE]
 ## 四、那为什么 OpenAI 等还是选了 SSE？
 这是一个值得深挖的问题，答案更多是**生态和历史路径**层面的：
 ### 4.1 历史路径依赖
-```
+
 2022年 ChatGPT 发布时的技术决策环境：
 1. SSE 是 W3C 标准，有明确的 RFC 和规范
    NDJSON 连 x- 前缀都还带着，标准化程度低
@@ -516,29 +511,27 @@ data: [DONE]
 3. "Event Stream" 的概念对 API 消费者更直观
    "你在接收一系列事件" vs "你在读一个 JSON 行文件"
 4. 团队可能更熟悉 SSE，或者受已有 streaming API 的影响
-```
+
 ### 4.2 生态兼容性
-```
 SSE 更容易被中间件/工具识别和正确处理：
-                    text/event-stream       application/x-ndjson
-────────────────────────────────────────────────────────────────
-API Gateway         大多原生支持             可能不识别，当普通流处理
-CDN (Cloudflare)    明确的 SSE 处理策略      无特殊策略
-浏览器 DevTools     识别并格式化显示          当普通文本显示
-Postman             有 SSE 流查看器           需手动切换
-代理缓冲            有些代理知道不缓冲 SSE    可能被缓冲
-                    (识别 Content-Type)
-```
+
+| 特性 / 工具 | text/event-stream (SSE) | application/x-ndjson |
+| :--- | :--- | :--- |
+| **API Gateway** | 大多原生支持 | 可能不识别，当普通流处理 |
+| **CDN (Cloudflare)** | 明确的 SSE 处理策略 | 无特殊策略 |
+| **浏览器 DevTools** | 识别并格式化显示 | 当普通文本显示 |
+| **Postman** | 有 SSE 流查看器 | 需手动切换 |
+| **代理缓冲** | 有些代理知道不缓冲 SSE (识别 Content-Type) | 可能被缓冲 |
+
 这是一个**重要的工程现实**：`text/event-stream` 作为一个标准化的 Content-Type，会触发中间件的特殊处理路径（不缓冲、不压缩等），而 `application/x-ndjson` 可能需要额外的 `X-Accel-Buffering: no` 等头来确保流式传输不被中间代理缓冲。（虽然实际操作的时候你会发现，这些设计还是需要你人工去配置）
 ### 4.3 防御性设计
 SSE 格式有一个不太明显的优势——**鲁棒性更好**：
-```
-SSE: 如果某行格式不对（不以 data:/event:/id: 开头），
+- SSE: 如果某行格式不对（不以 data:/event:/id: 开头），
      按规范直接忽略，不会导致解析崩溃。
-NDJSON: 如果某行不是合法 JSON，JSON.parse 会抛异常，
+- NDJSON: 如果某行不是合法 JSON，JSON.parse 会抛异常，
         需要 try-catch 保护，而且你可能不知道这是
         "数据损坏" 还是 "行没传完整"。
-```
+
 ## 五、所以，到底能不能用 NDJSON 替代 SSE？
 ### 5.1 答案：完全可以，而且在某些场景更合适
 用 NDJSON 替代 SSE 的完整方案：
@@ -648,20 +641,20 @@ for await (const event of streamChat(messages)) {
    → 不值得为了"更纯粹"而迁移
 ```
 ## 六、更深层的思考：我们真正在选择的是什么？
-```
-选择 SSE 还是 NDJSON，本质上是在选择：
-                 SSE                          NDJSON
-───────────────────────────────────────────────────────
-设计哲学         协议层约定                    数据格式层约定
-                 "我们用一个标准协议来通信"     "我们约定一个数据格式就好"
-控制权归属       协议（浏览器/中间件）          应用层（你的代码）
-                 替你管连接、重连、事件分发      你全权负责
-复杂度位置       在协议规范里（已经被定义好了）  在你的应用代码里（需要自行实现）
-扩展性           受限（只有 data/event/id/retry）无限（JSON 能表达什么它就能表达什么）
-```
+
+| 特性 | SSE (Server-Sent Events) | NDJSON (Newline Delimited JSON) |
+| :--- | :--- | :--- |
+| **设计哲学** | **协议层约定**<br>“我们用一个标准协议来通信” | **数据格式层约定**<br>“我们约定一个数据格式就好” |
+| **控制权归属** | **协议（浏览器/中间件）**<br>替你管连接、重连、事件分发 | **应用层（你的代码）**<br>你全权负责 |
+| **复杂度位置** | 在协议规范里（已经被定义好了） | 在你的应用代码里（需要自行实现） |
+| **扩展性** | 受限（只有 `data`/`event`/`id`/`retry`） | 无限（JSON 能表达什么它就能表达什么） |
+
 **这就是经典的"约定 vs 灵活性"权衡。**
+
 SSE 给了你一套预制的协议约定，让你在常见场景中可以"开箱即用"。但当你的需求超出这套约定时（POST、自定义头、二进制数据、复杂的事件结构），你要么绕过它，要么手动重建它。
+
 NDJSON 什么都不给你，但也什么都不限制你。一切由你的应用层协议来定义。
+
 ## 七、别忘了
 
    - 设置 X-Accel-Buffering: no（防 Nginx 缓冲）
@@ -1456,21 +1449,17 @@ self.onmessage = async (e) => {
 **实话说，在 99% 的 LLM 流式场景中不需要这么做。** 但如果你构建的是一个通用的 JSONL-Stream SDK，提供 Worker 模式作为可选项是合理的。
 ## 六、与 @microsoft/fetch-event-source 的对比
 既然你提到了"像实现 fetch-event-source 一样"，让我们对比一下：
-```
-@microsoft/fetch-event-source        你的 fetch-jsonl-stream
-─────────────────────────────────────────────────────────────
-格式解析     SSE 文本格式解析器          JSON.parse 每行
-             (data:/event:/id: 前缀)    (一次调用搞定)
-解析复杂度   中等（需处理多行 data、       极低（每行独立）
-             注释、空行等边界情况）
-类型安全     弱（data 是 string，          强（每行就是结构化对象）
-             需要手动 JSON.parse）
-重连机制     模拟 EventSource 的           自定义实现
-             Last-Event-ID
-API 风格     回调式 (onmessage/onerror)   AsyncGenerator（更现代）
-包体积       ~2KB minified               你的实现可能 ~1-2KB
-生态认知     "SSE"大家都懂               需要文档说明"JSONL 流"
-```
+
+| 特性 | @microsoft/fetch-event-source | 你的 fetch-jsonl-stream |
+| :--- | :--- | :--- |
+| **格式解析** | SSE 文本格式解析器 (data:/event:/id: 前缀) | JSON.parse 每行 (一次调用搞定) |
+| **解析复杂度** | 中等（需处理多行 data、注释、空行等边界情况） | 极低（每行独立） |
+| **类型安全** | 弱（data 是 string，需要手动 JSON.parse） | 强（每行就是结构化对象） |
+| **重连机制** | 模拟 EventSource 的 Last-Event-ID | 自定义实现 |
+| **API 风格** | 回调式 (onmessage/onerror) | AsyncGenerator（更现代） |
+| **包体积** | ~2KB minified | 你的实现可能 ~1-2KB |
+| **生态认知** | "SSE" 大家都懂 | 需要文档说明 "JSONL 流" |
+
 **你的方案在 DX（开发者体验）上有明显优势**：
 ```typescript
 // fetch-event-source 的使用方式
@@ -1630,40 +1619,41 @@ app.post('/api/chat/stream', async (req, res) => {
 ```
 ## 八、还缺什么？通往"正式协议"的距离
 你构建的这个东西，如果要从"团队内部约定"升级为"可以开源推广的协议/SDK"，还需要考虑：
-```
-当前实现                              缺失项
-─────────────────────────────────────────────────────
-✅ 帧格式定义                        ⬜ 正式的协议规范文档 (RFC style)
-✅ 客户端解析器                       ⬜ 多语言 SDK (Python/Go/Java)
-✅ 重连机制                           ⬜ 压缩支持 (Content-Encoding: gzip)
-✅ 心跳检测                           ⬜ 认证续期（token 过期后的流处理）
-✅ 错误处理                           ⬜ 测试工具（类似 wscat 的 jsonl-stream 调试工具）
-✅ React Hook                         ⬜ 与 React Query/SWR/TanStack 的深度集成
-✅ 服务端 Writer                      ⬜ 负载测试/压力测试数据
-                                      ⬜ 与 API Gateway/CDN 的兼容性矩阵
-                                      ⬜ 安全考量文档 (DoS 防护等)
-```
+
+| 当前实现 | 缺失项 |
+| :--- | :--- |
+| ✅ 帧格式定义 | ⬜ 正式的协议规范文档 (RFC style) |
+| ✅ 客户端解析器 | ⬜ 多语言 SDK (Python/Go/Java) |
+| ✅ 重连机制 | ⬜ 压缩支持 (Content-Encoding: gzip) |
+| ✅ 心跳检测 | ⬜ 认证续期（token 过期后的流处理） |
+| ✅ 错误处理 | ⬜ 测试工具（类似 wscat 的 jsonl-stream 调试工具） |
+| ✅ React Hook | ⬜ 与 React Query/SWR/TanStack 的深度集成 |
+| ✅ 服务端 Writer | ⬜ 负载测试/压力测试数据 |
+| | ⬜ 与 API Gateway/CDN 的兼容性矩阵 |
+| | ⬜ 安全考量文档 (DoS 防护等) |
+
 ### 8.1 一个特别值得思考的问题：压缩
-```
+
 SSE 通常不启用 gzip 压缩——因为压缩器需要收集足够的数据才能有效压缩，
 这会引入延迟，与流式传输的低延迟目标冲突。
 NDJSON 也面临同样的问题。但是：
+
 - HTTP/2 的 HPACK 压缩头部
 - 如果帧结构高度重复（type/event 字段），可以考虑自定义的字典压缩
 - 或者用 Binary JSONL（如 MessagePack + \n 分隔），在极端场景中可能有价值
-```
+
 ### 8.2 安全考量
-```typescript
-// 防止客户端无限重连导致服务端压力
-// 服务端应该：
-// 1. 对重连频率限流
-// 2. 对 session buffer 设置 TTL
-// 3. 对单个连接的帧发送总量设置上限
-// 客户端应该：
-// 1. 指数退避 + jitter（已实现）
-// 2. 最大重试次数（已实现）
-// 3. 整体超时（防止永远等下去）
-```
+
+防止客户端无限重连导致服务端压力
+- 服务端应该：
+  1. 对重连频率限流
+  2. 对 session buffer 设置 TTL
+  3. 对单个连接的帧发送总量设置上限
+- 客户端应该：
+  1. 指数退避 + jitter（已实现）
+  2. 最大重试次数（已实现）
+  3. 整体超时（防止永远等下去）
+
 ## 九、总结
 你的提案——在 NDJSON 之上构建可靠流语义——是一个**完全合理且在工程上优于 SSE** 的方案，尤其适合：
 1. **全栈 TypeScript 项目**：端到端类型安全
